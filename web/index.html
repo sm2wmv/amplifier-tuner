@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#132b2b">
+  <title>Amplifier Tuner · Remote</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span><div><span class="eyebrow">STATION TOOLS</span><h1>Amplifier Tuner</h1></div></div>
+    <span class="remote-label">PHONE CONTROL</span>
+  </header>
+  <main>
+    <section id="pair-panel" class="card pairing">
+      <span class="eyebrow">CONNECT TO YOUR STATION</span>
+      <h2>The controls, wherever you tune.</h2>
+      <p>Scan the QR code in the Windows app to connect automatically, or enter its manual pairing code. Keep this page open while transmitting.</p>
+      <form id="pair-form">
+        <label for="code">Pairing code</label>
+        <div class="pair-input"><input id="code" name="code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="ABCDE 12345" required><button type="submit" id="pair-button" class="primary">Connect</button></div>
+      </form>
+      <p id="pair-message" class="message" role="status">Your PC and phone must be on the same local network.</p>
+      <div class="connection-note"><span class="small-dot"></span> Connection loss releases PTT automatically.</div>
+    </section>
+
+    <div id="controls" hidden>
+      <section class="status-bar" aria-label="Station status">
+        <div><span id="status-dot" class="status-dot"></span><strong id="status">Ready</strong><span id="output" class="subtle"></span></div>
+        <span id="simulation" class="badge" hidden>SIMULATION</span>
+        <span class="heartbeat"><span class="small-dot"></span> Watchdog active · 1 s</span>
+      </section>
+
+      <div class="dashboard">
+        <div>
+          <section class="card signal-card">
+            <div class="section-heading"><div><span class="eyebrow">CW PULSE TRAIN</span><h2>Less heat. More time to tune.</h2></div><span class="badge neutral" id="rate">8.33 Hz</span></div>
+            <svg id="waveform" viewBox="0 0 640 90" role="img" aria-label="Preview of the selected pulse duty cycle"><path class="grid" d="M0 18H640M0 70H640"/><path id="wave" d="M0 70V18H80V70H160V18H240V70H320V18H400V70H480V18H560V70H640"/></svg>
+            <div class="signal-values"><span><i class="key-dot"></i> KEY ON <strong id="on-time">60 ms</strong></span><span>KEY OFF <strong id="off-time">60 ms</strong></span><span>PERIOD <strong id="period">120 ms</strong></span></div>
+          </section>
+
+          <section class="card settings-card">
+            <div class="section-heading"><h2>Pulse settings</h2><span id="settings-note" class="subtle">Change while stopped</span></div>
+            <form id="settings-form">
+              <div class="setting"><label for="wpm">Speed <span class="subtle">WPM equivalent</span></label><div class="number-unit"><input id="wpm" type="number" min="5" max="60" step="1" value="20" required><span>WPM</span></div></div>
+              <div class="setting"><label for="duty">Weight <span class="subtle">Key-down duty cycle</span></label><div class="number-unit"><input id="duty" type="number" min="10" max="90" step="1" value="50" required><span>%</span></div></div>
+              <div class="presets" aria-label="Duty-cycle presets"><button type="button" data-duty="25">25%</button><button type="button" data-duty="50">50%</button><button type="button" data-duty="75">75%</button></div>
+              <div class="setting"><label for="delay">PTT pre-delay <span class="subtle">Wait before the first CW pulse</span></label><div class="number-unit"><input id="delay" type="number" min="0" max="3000" step="10" value="300" required><span>ms</span></div></div>
+              <details><summary>Transmit time limits</summary><div class="setting"><label for="pulse-limit">Pulse session</label><div class="number-unit"><input id="pulse-limit" type="number" min="1" max="120" step="1" value="30" required><span>s</span></div></div><div class="setting"><label for="key-limit">Continuous key-down</label><div class="number-unit"><input id="key-limit" type="number" min="1" max="15" step="1" value="5" required><span>s</span></div></div><p class="subtle">Limits include the PTT pre-delay.</p></details>
+              <button id="apply" type="submit" class="secondary full-width">Apply settings</button>
+            </form>
+          </section>
+        </div>
+
+        <div class="transmit-column">
+          <section class="card transmit-card">
+            <span class="eyebrow">TRANSMIT</span>
+            <div class="countdown"><strong id="countdown">—</strong><span>seconds remaining</span></div>
+            <div class="line-status"><span id="ptt-led" class="indicator" role="img" aria-label="PTT off"><i class="lamp" aria-hidden="true"></i><span>PTT</span></span><span id="cw-led" class="indicator" role="img" aria-label="CW off"><i class="lamp" aria-hidden="true"></i><span>CW</span></span></div>
+            <button id="pulse" class="primary transmit-button" type="button"><span class="button-icon" aria-hidden="true">▥</span>Start pulse tuning</button>
+            <button id="tune" class="secondary transmit-button hold-button" type="button"><span>Hold for key-down</span><small>Continuous carrier · power check</small></button>
+            <button id="stop" class="stop-button transmit-button" type="button">■ &nbsp; STOP TRANSMITTING</button>
+            <p id="tx-message" class="message" role="status">Ready.</p>
+          </section>
+          <aside class="card note-card"><h3>PTT first, then CW.</h3><p>PTT stays active throughout the pulse train. CW begins after your pre-delay and switches at the selected duty cycle.</p><p>Leaving this page, locking your phone, or losing connection stops transmission. Reconnecting never restarts it.</p></aside>
+          <button id="disconnect" class="text-button" type="button">Disconnect phone control</button>
+        </div>
+      </div>
+    </div>
+    <footer>LOCAL STATION CONTROL <span>AMPLIFIER TUNER / 1.0</span></footer>
+  </main>
+</body>
+</html>
