@@ -46,8 +46,9 @@ namespace AmplifierTuner.Tests
                 {
                     bool mp = id == "0682";
                     string max = mp ? "200" : "100";
-                    var cat = new ScriptedCat("ID;", "ID" + id + ";", "FA;", "FB050000000;FA014025000;", "PC;", "PC005;",
-                        "FA050100000;FA;", "FA050100000;", "PC;", "PC005;",
+                    var cat = new ScriptedCat("ID;", "ID" + id + ";", "FT;", mp ? "FT1;" : "FT0;", mp ? "MD13;MD1;" : "MD03;MD0;", mp ? "MD13;" : "MD03;",
+                        "FA;", "FB050000000;FA014025000;", "PC;", "PC005;",
+                        "FA050100000;FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA050100000;", "PC;", "PC005;",
                         "FA;", "FA050100000;", "PC;", "PC005;", "PC005;PC;", "PC005;",
                         "FA;", "FA050100000;", "PC;", "PC095;", "PC" + max + ";PC;", "PC" + max + ";");
                     using (var radio = new RadioCat(CatRadio.YaesuFtdx101, cat))
@@ -67,8 +68,9 @@ namespace AmplifierTuner.Tests
             });
             Test("K3 band and power changes report the radio's actual settings", delegate
             {
-                var cat = new ScriptedCat("OM;", "OM -P----------;", "FA;", "FA00007030000;", "IC;", K3NormalPower, "PC;", "PC010;",
-                    "FA00014030009;FA;", "IFignored;FA00014030000;", "IC;", K3NormalPower, "PC;", "PC025;",
+                var cat = new ScriptedCat("OM;", "OM -P----------;", "FT;", "FT0;", "MD3;MD;", "MD3;",
+                    "FA;", "FA00007030000;", "IC;", K3NormalPower, "PC;", "PC010;",
+                    "FA00014030009;FT;", "IFignored;FT1;", "MD$3;MD$;", "MD$3;", "FA;", "FA00014030000;", "IC;", K3NormalPower, "PC;", "PC025;",
                     "FA;", "FA00014030000;", "IC;", K3NormalPower, "PC;", "PC025;", "PC030;PC;", "PC028;");
                 using (var radio = new RadioCat(CatRadio.ElecraftK3, cat))
                 {
@@ -83,7 +85,7 @@ namespace AmplifierTuner.Tests
             });
             Test("K3 extended power mode preserves KPA3 settings and restores the CAT mode", delegate
             {
-                var cat = new ScriptedCat("OM;", "OM ------------;", "FA;", "FA00001835000;", "IC;", K3NormalPower, "PC;", "PC0300;",
+                var cat = new ScriptedCat("OM;", "OM ------------;", "FT;", "FT0;", "MD3;MD;", "MD3;", "FA;", "FA00001835000;", "IC;", K3NormalPower, "PC;", "PC0300;",
                     "FA;", "FA00001835000;", "IC;", K3NormalPower, "PC;", "PC0300;", "K2;", "K23;", "K21;PC012;PC;", "PC012;", "K23;", "");
                 using (var radio = new RadioCat(CatRadio.ElecraftK3, cat))
                 {
@@ -96,7 +98,7 @@ namespace AmplifierTuner.Tests
             Test("K3 milliwatt mode blocks watt commands", delegate
             {
                 const string low = "IC\u0090\u0080\u0080\u0080\u0080;";
-                var cat = new ScriptedCat("OM;", "OM ------------;", "FA;", "FA00001835000;", "IC;", low,
+                var cat = new ScriptedCat("OM;", "OM ------------;", "FT;", "FT0;", "MD3;MD;", "MD3;", "FA;", "FA00001835000;", "IC;", low,
                     "FA;", "FA00001835000;", "IC;", low);
                 using (var radio = new RadioCat(CatRadio.ElecraftK3, cat))
                 {
@@ -141,15 +143,17 @@ namespace AmplifierTuner.Tests
             });
             Test("Radio-only phone pairing supports CAT frequency and power changes", PhoneCatIntegration);
             Test("Phone CAT neither blocks heartbeats nor writes after the phone loses control", PhoneCatConcurrency);
+            Test("Tune starts only after the transmit VFO confirms CW", StartRequiresCw);
+            Test("Phone key-down release cancels an in-progress CW confirmation", PhoneCwCancellation);
         }
 
         private static void PhoneCatIntegration()
         {
-            var cat = new ScriptedCat("ID;", "ID0681;", "FA;", "FA014030000;", "PC;", "PC010;",
-                "FA050100000;FA;", "FA050100000;", "PC;", "PC010;",
-                "FA;", "FA050105000;", "FA050130000;FA;", "FA050130000;", "PC;", "PC010;",
-                "FA;", "FA050130000;", "FA050080000;FA;", "FA050080000;", "PC;", "PC010;",
-                "FA;", "FA050080000;", "FA050180000;FA;", "FA050180000;", "PC;", "PC010;",
+            var cat = new ScriptedCat("ID;", "ID0681;", "FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA014030000;", "PC;", "PC010;",
+                "FA050100000;FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA050100000;", "PC;", "PC010;",
+                "FA;", "FA050105000;", "FA050130000;FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA050130000;", "PC;", "PC010;",
+                "FA;", "FA050130000;", "FA050080000;FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA050080000;", "PC;", "PC010;",
+                "FA;", "FA050080000;", "FA050180000;FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA050180000;", "PC;", "PC010;",
                 "FA;", "FA050180000;", "PC;", "PC010;", "PC025;PC;", "PC025;",
                 "FA;", "FA050180000;", "PC;", "PC025;", "PC015;PC;", "PC015;");
             using (var controller = new TuningController(new FakeClock(), false))
@@ -184,7 +188,8 @@ namespace AmplifierTuner.Tests
 
         private static void PhoneCatConcurrency()
         {
-            var cat = new ScriptedCat("ID;", "ID0681;", "FA;", "FA014030000;", "PC;", "PC010;", "FA;", "FA014030000;");
+            var cat = new ScriptedCat("ID;", "ID0681;", "FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA014030000;", "PC;", "PC010;",
+                "FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA014030000;");
             using (var fixture = new Fixture())
             using (var server = new PhoneServer(fixture.Controller, FreePort(), true))
             using (var waiting = new ManualResetEventSlim())
@@ -220,6 +225,58 @@ namespace AmplifierTuner.Tests
                 request.GetAwaiter().GetResult();
                 cat.CheckComplete();
                 Check(!fixture.Controller.GetState().catBusy && !fixture.Output.Ptt, "CAT left tuning active or busy after losing ownership.");
+            }
+        }
+
+        private static void StartRequiresCw()
+        {
+            var cat = new ScriptedCat("ID;", "ID0681;", "FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA014030000;", "PC;", "PC010;",
+                "FT;", "FT0;", "MD03;MD0;", "MD02;",
+                "FT;", "FT1;", "MD13;MD1;", "MD13;");
+            using (var fixture = new Fixture())
+            {
+                cat.OnWrite = commands => Check(!fixture.Output.Ptt && !fixture.Output.Key, "Keying asserted before CW confirmation.");
+                fixture.Controller.ConnectCat(new RadioCat(CatRadio.YaesuFtdx101, cat), "COM12", false);
+                Reject(() => fixture.Start("pulse"), 409);
+                Check(!fixture.Output.Writes.Contains("ptt:True"), "An unconfirmed CW mode allowed a transmission.");
+                Check(fixture.Controller.GetState().cat != null && !fixture.Controller.GetState().catBusy, "The CW failure prevented a retry.");
+                fixture.Start("pulse");
+                Check(fixture.Output.Ptt && !fixture.Output.Key, "Successful CW confirmation did not start the PTT pre-delay.");
+                cat.CheckComplete();
+            }
+        }
+
+        private static void PhoneCwCancellation()
+        {
+            var cat = new ScriptedCat("ID;", "ID0681;", "FT;", "FT0;", "MD03;MD0;", "MD03;", "FA;", "FA014030000;", "PC;", "PC010;",
+                "FT;", "FT0;", "MD03;MD0;", "MD03;");
+            using (var fixture = new Fixture())
+            using (var server = new PhoneServer(fixture.Controller, FreePort(), true))
+            using (var waiting = new ManualResetEventSlim())
+            using (var resume = new ManualResetEventSlim())
+            {
+                fixture.Controller.ConnectCat(new RadioCat(CatRadio.YaesuFtdx101, cat), "COM12", false);
+                var pair = Post(server.Port, "/api/pair", new { code = server.PairingCode }, 200, null);
+                string token = (string)pair["token"], challenge = (string)pair["challenge"];
+                var state = (Dictionary<string, object>)pair["state"];
+                cat.OnWrite = commands =>
+                {
+                    if (commands != "MD03;MD0;") return;
+                    waiting.Set();
+                    Check(resume.Wait(2500), "The CW check blocked the phone heartbeat.");
+                };
+                Task request = Task.Run(() => Post(server.Port, "/api/start", new { token, mode = "keydown", revision = state["revision"] }, 409, null));
+                try
+                {
+                    Check(waiting.Wait(1500), "The Start request did not reach CW confirmation.");
+                    var beat = Post(server.Port, "/api/heartbeat", new { token, challenge, held = false }, 200, null);
+                    var released = (Dictionary<string, object>)beat["state"];
+                    Check((bool)released["catBusy"] && (string)released["message"] == "Key-down released.", "Heartbeat did not cancel the pending Start.");
+                }
+                finally { resume.Set(); }
+                request.GetAwaiter().GetResult();
+                Check(!fixture.Output.Writes.Contains("ptt:True"), "PTT pulsed after the phone released key-down.");
+                cat.CheckComplete();
             }
         }
 

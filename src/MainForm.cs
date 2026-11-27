@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Diagnostics;
 using System.IO.Ports;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -25,6 +26,7 @@ namespace AmplifierTuner
         private PhoneServer phoneServer;
         private SerialKeyingOutput serialKeying;
         private bool suppress, dirty, holding, closing;
+        private bool starting, startCancelled;
         private string uiError;
         private DateTime errorUntil;
         private readonly Label status = TextLabel("DISCONNECTED", 18, true);
@@ -327,7 +329,7 @@ namespace AmplifierTuner
             foreach (var input in new[] { wpm, duty, preDelay, pulseLimit, keyLimit })
                 input.ValueChanged += delegate { if (!suppress) { dirty = true; UpdatePreview(); RefreshState(); } };
             apply.Click += delegate { RunUi(delegate { controller.UpdateSettings(ReadSettings(), null); dirty = false; SavePreferences(); }); };
-            pulse.Click += delegate { RunUi(delegate { controller.LocalHeartbeat(); controller.Start("pulse", null, controller.GetState().revision); }); };
+            pulse.Click += delegate { StartTuning("pulse"); };
             tune.MouseDown += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) BeginHold(); };
             tune.MouseUp += delegate { EndHold(); };
             tune.MouseCaptureChanged += delegate { if (!tune.Capture) EndHold(); };
@@ -335,10 +337,10 @@ namespace AmplifierTuner
             tune.KeyUp += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; EndHold(); } };
             tune.LostFocus += delegate { EndHold(); };
             Deactivate += delegate { EndHold(); };
-            stop.Click += delegate { holding = false; controller.Stop("Stopped on PC."); RefreshState(); };
+            stop.Click += delegate { StopTuning("Stopped on PC."); };
             KeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; holding = false; controller.Stop("Stopped on PC."); RefreshState(); }
+                if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; StopTuning("Stopped on PC."); }
             };
             enablePhone.Click += delegate { RunUi(TogglePhone); };
             takePc.Click += delegate { controller.TakeLocalControl("PC took control. PTT released."); RefreshState(); };
@@ -419,21 +421,56 @@ namespace AmplifierTuner
         private void BeginHold()
         {
             if (holding || !tune.Enabled) return;
-            RunUi(delegate
+            StartTuning("keydown");
+        }
+
+        private async void StartTuning(string requestedMode)
+        {
+            if (starting) return;
+            starting = true;
+            startCancelled = false;
+            SetHolding(requestedMode == "keydown");
+            uiError = null;
+            try
             {
                 controller.LocalHeartbeat();
-                controller.Start("keydown", null, controller.GetState().revision);
-                holding = true;
-                tune.BackColor = Color.FromArgb(248, 228, 216);
-            });
+                ControllerState state = controller.GetState();
+                if (state.cat == null) controller.Start(requestedMode, null, state.revision);
+                else
+                {
+                    RefreshState();
+                    await Task.Run(() => controller.Start(requestedMode, null, state.revision));
+                }
+            }
+            catch (Exception ex)
+            {
+                if (closing) return;
+                SetHolding(false);
+                if (!startCancelled) { uiError = ex.Message; errorUntil = DateTime.UtcNow.AddSeconds(8); }
+            }
+            finally
+            {
+                starting = false;
+                if (!closing) RefreshState();
+            }
         }
 
         private void EndHold()
         {
-            if (!holding) return;
-            holding = false;
-            controller.Stop("Key-down released.");
-            tune.BackColor = Color.FromArgb(234, 241, 235);
+            if (holding) StopTuning("Key-down released.");
+        }
+
+        private void SetHolding(bool value)
+        {
+            holding = value;
+            tune.BackColor = value ? Color.FromArgb(248, 228, 216) : Color.FromArgb(234, 241, 235);
+        }
+
+        private void StopTuning(string reason)
+        {
+            if (starting) startCancelled = true;
+            SetHolding(false);
+            controller.Stop(reason);
             RefreshState();
         }
 
@@ -496,16 +533,16 @@ namespace AmplifierTuner
             status.ForeColor = !idle ? Color.FromArgb(255, 199, 165) : Color.White;
             statusDetail.Text = state.output + (state.simulation ? " · No radio output" : "") + "   |   " + (local ? "PC control" : "Phone control");
             if (!dirty || !local) { SetSettingsInputs(state.settings); if (!local) dirty = false; }
-            foreach (var input in new[] { wpm, duty, preDelay, pulseLimit, keyLimit }) input.Enabled = idle && local;
-            apply.Enabled = idle && local && dirty; apply.Text = dirty ? "Apply settings" : "Settings applied";
-            bool catIdle = catJob == null && !state.catBusy;
+            foreach (var input in new[] { wpm, duty, preDelay, pulseLimit, keyLimit }) input.Enabled = idle && local && !starting;
+            apply.Enabled = idle && local && dirty && !starting; apply.Text = dirty ? "Apply settings" : "Settings applied";
+            bool catIdle = catJob == null && !state.catBusy && !starting;
             pulse.Enabled = idle && local && state.connected && !dirty && catIdle;
             tune.Enabled = holding || (idle && local && state.connected && !dirty && catIdle);
             connect.Enabled = catIdle;
             connect.Text = state.connected ? "Disconnect" : "Connect";
             foreach (Control input in new Control[] { simulation, pttLine, cwLine, invertPtt, invertCw }) input.Enabled = !state.connected;
             ports.Enabled = refreshPorts.Enabled = !state.connected && !simulation.Checked;
-            countdown.Text = idle ? "Ready" : String.Format("{0:0.0} s remaining", state.remainingSeconds);
+            countdown.Text = idle ? (starting && !startCancelled ? "Selecting CW…" : "Ready") : String.Format("{0:0.0} s remaining", state.remainingSeconds);
             RefreshLeds();
             bool showError = uiError != null && DateTime.UtcNow < errorUntil;
             message.Text = showError ? uiError : state.message;

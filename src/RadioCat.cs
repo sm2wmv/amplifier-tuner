@@ -130,6 +130,7 @@ namespace AmplifierTuner
                 ModelName = options[10] == 'R' ? "Elecraft K3S" : "Elecraft K3";
                 MaxPower = options[2] == 'P' ? 110 : 12;
             }
+            SelectCw();
             return Read();
         }
 
@@ -139,6 +140,20 @@ namespace AmplifierTuner
         }
 
         private long ReadFrequency() { return ParseDigits("FA", Query("FA"), frequencyDigits); }
+
+        internal void SelectCw(Action beforeSet = null)
+        {
+            SelectTransmitCw(Query("FT"), beforeSet);
+        }
+
+        private void SelectTransmitCw(string transmitVfo, Action beforeSet)
+        {
+            if (transmitVfo != "0" && transmitVfo != "1") throw new IOException("Unexpected transmit VFO reply.");
+
+            string modeCommand = radio == CatRadio.YaesuFtdx101 ? "MD" + transmitVfo : (transmitVfo == "0" ? "MD" : "MD$");
+            if (Query(modeCommand, modeCommand + "3", beforeSet) != "3")
+                throw new IOException("The transmit VFO did not report CW mode.");
+        }
 
         internal CatReading StepFrequency(long deltaHz, Action beforeSet = null)
         {
@@ -151,9 +166,10 @@ namespace AmplifierTuner
         {
             ValidateFrequency(frequencyHz);
             string value = frequencyHz.ToString("D" + frequencyDigits, CultureInfo.InvariantCulture);
-            long confirmed = ParseDigits("FA", Query("FA", "FA" + value, beforeSet), frequencyDigits);
-            CatReading reading = ReadAtFrequency(confirmed);
-            if (confirmed != frequencyHz) reading.Notice = "Radio selected " + FormatMhz(confirmed) + " MHz.";
+            // A band change can recall a different mode on the transmit VFO.
+            SelectTransmitCw(Query("FT", "FA" + value, beforeSet), beforeSet);
+            CatReading reading = Read();
+            if (reading.FrequencyHz != frequencyHz) reading.Notice = "Radio selected " + FormatMhz(reading.FrequencyHz) + " MHz.";
             return reading;
         }
 

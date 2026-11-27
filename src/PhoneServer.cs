@@ -128,12 +128,12 @@ namespace AmplifierTuner
                 catch { throw new ControlException("Invalid JSON.", 400); }
                 if (body == null) throw new ControlException("JSON object required.", 400);
                 object result;
-                if (request.Path == "/api/cat")
+                if (request.Path == "/api/cat" || request.Path == "/api/start")
                 {
                     // Serial I/O needs its own request slot so heartbeats, Stop,
                     // and Disable stay responsive while the radio replies.
                     if (stopped) throw new ControlException("Phone control is disabled.", 503);
-                    result = DispatchCat(body);
+                    result = request.Path == "/api/cat" ? DispatchCat(body) : Dispatch(request.Path, body, json);
                 }
                 else lock (lifecycle)
                 {

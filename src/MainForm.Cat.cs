@@ -263,7 +263,7 @@ namespace AmplifierTuner
 
         private void RefreshCatControls(ControllerState state)
         {
-            bool busy = catJob != null || state.catBusy;
+            bool busy = catJob != null || state.catBusy || starting;
             if (state.cat != catReading)
             {
                 bool updateFrequency = catReading == null || state.cat == null || state.cat.frequencyHz != catReading.frequencyHz;

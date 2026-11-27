@@ -124,23 +124,31 @@ namespace AmplifierTuner
                 if (expectedRevision.HasValue && expectedRevision.Value != revision)
                     throw new ControlException("Controls changed. Try again using the current state.", 409);
                 if (mode != "idle") throw new ControlException("Stop tuning before using radio CAT.", 409);
-                if (radioBusy) throw new ControlException("Wait for the current radio CAT operation.", 409);
-                radioBusy = true;
-                revision++;
+                BeginCatLocked();
             }
             try { return operation(); }
-            finally
+            finally { EndCat(); }
+        }
+
+        private void BeginCatLocked()
+        {
+            if (radioBusy) throw new ControlException("Wait for the current radio CAT operation.", 409);
+            radioBusy = true;
+            revision++;
+        }
+
+        private void EndCat()
+        {
+            RadioCat retired;
+            lock (gate)
             {
-                RadioCat retired;
-                lock (gate)
-                {
-                    radioBusy = false;
-                    revision++;
-                    retired = catToDispose;
-                    catToDispose = null;
-                }
-                DisposeCat(retired);
+                preparingKeyDown = false;
+                radioBusy = false;
+                revision++;
+                retired = catToDispose;
+                catToDispose = null;
             }
+            DisposeCat(retired);
         }
 
         internal void DisconnectCat()

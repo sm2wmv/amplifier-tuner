@@ -61,7 +61,7 @@ namespace AmplifierTuner
         private string mode = "idle", owner = "pc", message = "Connect a COM port or try simulation.";
         private string phoneToken, phoneChallenge;
         private double phoneDeadline, localDeadline, keyStartAt, txDeadline, edgeAt, healthAt, lastTick;
-        private bool ptt, key, startedKey, disposed;
+        private bool ptt, key, startedKey, preparingKeyDown, disposed;
         private long revision;
         private long keyPulses;
 
@@ -145,38 +145,74 @@ namespace AmplifierTuner
 
         public void Start(string requestedMode, string token, long expectedRevision)
         {
+            RadioCat radio;
+            long preparingRevision;
             lock (gate)
             {
-                EnsureOwnerLocked(token);
-                if (expectedRevision != revision) throw new ControlException("Controls changed. Try again using the current state.", 409);
-                if (output == null) throw new ControlException("Connect an output on the PC first.", 409);
-                if (mode != "idle") throw new ControlException("Stop the current transmission first.", 409);
+                ValidateStartLocked(token, expectedRevision);
                 if (radioBusy) throw new ControlException("Wait for the radio CAT operation to finish.", 409);
                 if (requestedMode != "pulse" && requestedMode != "keydown") throw new ArgumentException("Unknown transmit mode.");
-                if (owner == "pc" && clock.NowMs >= localDeadline)
-                    throw new ControlException("PC control heartbeat expired. Try again.", 409);
-                try
+                radio = catRadio;
+                if (radio == null)
                 {
-                    output.CheckHealth();
-                    output.SetKey(false);
-                    key = false;
-                    output.SetPtt(true);
-                    ptt = true;
-                    double now = clock.NowMs;
-                    keyStartAt = now + settings.PreDelayMs;
-                    // The time limit covers the entire PTT assertion, including pre-delay.
-                    txDeadline = now + 1000.0 * (requestedMode == "pulse" ? settings.PulseLimitSeconds : settings.KeyDownLimitSeconds);
-                    startedKey = false;
-                    mode = requestedMode;
-                    revision++;
-                    message = requestedMode == "pulse" ? "Pulse tuning." : "Continuous key-down.";
-                    wake.Set();
+                    StartOutputLocked(requestedMode);
+                    return;
                 }
-                catch (Exception ex)
+                BeginCatLocked();
+                preparingRevision = revision;
+                preparingKeyDown = requestedMode == "keydown";
+            }
+
+            try
+            {
+                // Stop, disconnect and ownership changes invalidate this revision
+                // while the CAT port is waiting for a reply.
+                try { radio.SelectCw(() => { lock (gate) ValidateStartLocked(token, preparingRevision); }); }
+                catch (ControlException) { throw; }
+                catch (Exception ex) { throw new ControlException("Could not confirm CW. " + ex.Message, 409); }
+
+                lock (gate)
                 {
-                    FaultLocked(ex);
-                    throw new ControlException(message, 503);
+                    ValidateStartLocked(token, preparingRevision);
+                    StartOutputLocked(requestedMode);
                 }
+            }
+            finally { EndCat(); }
+        }
+
+        private void ValidateStartLocked(string token, long expectedRevision)
+        {
+            EnsureOwnerLocked(token);
+            if (expectedRevision != revision) throw new ControlException("Controls changed. Try again using the current state.", 409);
+            if (output == null) throw new ControlException("Connect an output on the PC first.", 409);
+            if (mode != "idle") throw new ControlException("Stop the current transmission first.", 409);
+            if (owner == "pc" && clock.NowMs >= localDeadline)
+                throw new ControlException("PC control heartbeat expired. Try again.", 409);
+        }
+
+        private void StartOutputLocked(string requestedMode)
+        {
+            try
+            {
+                output.CheckHealth();
+                output.SetKey(false);
+                key = false;
+                output.SetPtt(true);
+                ptt = true;
+                double now = clock.NowMs;
+                keyStartAt = now + settings.PreDelayMs;
+                // The time limit covers the entire PTT assertion, including pre-delay.
+                txDeadline = now + 1000.0 * (requestedMode == "pulse" ? settings.PulseLimitSeconds : settings.KeyDownLimitSeconds);
+                startedKey = false;
+                mode = requestedMode;
+                revision++;
+                message = requestedMode == "pulse" ? "Pulse tuning." : "Continuous key-down.";
+                wake.Set();
+            }
+            catch (Exception ex)
+            {
+                FaultLocked(ex);
+                throw new ControlException(message, 503);
             }
         }
 
@@ -199,6 +235,7 @@ namespace AmplifierTuner
         {
             mode = "idle";
             startedKey = false;
+            preparingKeyDown = false;
             revision++;
             message = reason;
             Exception error = null;
@@ -264,7 +301,7 @@ namespace AmplifierTuner
                 // connection cannot keep PTT alive by replaying old heartbeats.
                 phoneChallenge = RandomToken(16);
                 phoneDeadline = clock.NowMs + WatchdogMs;
-                if (mode == "keydown" && !keyDownHeld) StopLocked("Key-down released.");
+                if ((mode == "keydown" || preparingKeyDown) && !keyDownHeld) StopLocked("Key-down released.");
                 return SessionLocked();
             }
         }

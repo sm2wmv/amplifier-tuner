@@ -178,7 +178,8 @@
     if (!options.stop) busy = true;
     if (state) render(state);
     try {
-      const result = await request(path, { token: oldToken, ...body }, options.catAction ? 10000 : 800);
+      const usesCat = options.catAction || (path === "/api/start" && state.cat);
+      const result = await request(path, { token: oldToken, ...body }, usesCat ? 10000 : 800);
       if (generation !== sessionGeneration) return;
       if (options.settings) dirty = false;
       if (options.catAction && result.revision < responseRevision && state) render(state, false, options.catAction);

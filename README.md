@@ -32,7 +32,7 @@ Verify polarity and startup/close behavior with the transmitter inhibited first.
 - **Yaesu FTDX101D and FTDX101MP.** With USB, choose the **Enhanced COM Port** for CAT and the **Standard COM Port** for keying. Match the radio's **CAT RATE** and **CAT RTS** settings. Use **232C RATE** for the physical RS-232 jack. The app starts with 4800 baud, 8 data bits, no parity, two stop bits and RTS/CTS. Select **None** if CAT RTS is disabled. [Yaesu CAT reference](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FTDX101MP_D_CAT_OM_ENG_2308-L.pdf)
 - **Elecraft K3.** Match **CONFIG:RS232**. The app uses 8 data bits, no parity, one stop bit and no flow control. To share the radio's RS-232 port with keying, set **CONFIG:PTT-KEY** to match the app's line assignments, connect that port under **Keying & phone** first, then connect CAT on the same COM port. A separate keying interface can also be used. [K3 owner's manual and programmer's reference](https://elecraft.com/pages/k3-non-s-version-manuals)
 
-The app remembers the COM settings and starts with CAT disconnected. Once connected, the PC or paired phone can change frequency and power while tuning is stopped.
+The app remembers the COM settings and starts with CAT disconnected. Once connected, the PC or paired phone can change frequency and power while tuning is stopped. The app selects CW on the radio's transmit VFO when CAT connects, after a frequency change, and before pulse tuning or continuous key-down. The Yaesu uses CW-U. When using a keying output on its own, select CW on the radio before tuning.
 
 ## Tune
 
