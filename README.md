@@ -12,21 +12,33 @@ The application always starts disconnected, with phone access disabled. It never
 
 ## Connect your radio interface
 
-1. Try **Simulation → Connect** to explore the controls with no COM port open.
+1. In **Keying & phone**, try **Simulate PTT and CW → Connect** to explore the tuner with no COM port open.
 2. Disconnect, turn off Simulation, and select the COM port connected to your keying interface. Use **Refresh** after plugging in an adapter.
 3. Assign **PTT** and **CW** to **DTR** and **RTS**. They must use different lines; changing one automatically assigns the other. The defaults are PTT = RTS, CW = DTR.
 4. The default is asserted/high = active. Select **Invert PTT** or **Invert CW** only if your interface requires deasserted/low = active.
 5. Click **Connect**. Port assignments and polarity cannot change while connected.
 
-The app only drives the modem-control signals. It sends no serial data and does not implement CAT, generate audio, encode Morse messages, or measure RF power. Configure the transceiver for the external key/PTT input your interface uses; use your existing wattmeter for the power check. A proper radio keying interface must translate the serial signals to the radio's inputs—do not assume an RS-232 pin can connect directly to them.
+Keying drives the DTR and RTS modem-control signals. Configure the transceiver for the key/PTT input your interface uses. If using the radio's external key and PTT jacks, use an interface that translates the serial signals to the levels those inputs expect.
 
 Verify polarity and startup/close behavior with the transmitter inhibited first. Some USB serial adapters can briefly change DTR/RTS while a port opens or closes; software cannot eliminate all driver/hardware transients. An inverted signal can also have an active default when the adapter loses power.
+
+## Set frequency and power over CAT
+
+1. Open **Radio CAT**, choose **Yaesu FTDX101** or **Elecraft K3**, and select the radio's COM port. Click **Refresh** after connecting a USB adapter.
+2. Set the baud rate to match the radio and click **Connect CAT**. The app reads the radio's main/VFO A frequency and RF power setting.
+3. Choose a band preset from **160 m through 6 m**, or enter a frequency in MHz from **1.8 through 54** and click **Set frequency**. Use the **±25**, **±50**, and **±100 kHz** buttons to step from the current VFO A frequency. The radio may round or limit the frequency.
+4. Choose a **1 W**, **5 W**, or **10 W** step and click **−** or **+** to adjust the current setting. To set an absolute value, move the slider and click **Set … W**. Use **Read radio** after changing a setting on the front panel. The displayed power is the radio's configured setpoint. Use a wattmeter to measure RF output.
+
+- **Yaesu FTDX101D and FTDX101MP.** With USB, choose the **Enhanced COM Port** for CAT and the **Standard COM Port** for keying. Match the radio's **CAT RATE** and **CAT RTS** settings. Use **232C RATE** for the physical RS-232 jack. The app starts with 4800 baud, 8 data bits, no parity, two stop bits and RTS/CTS. Select **None** if CAT RTS is disabled. [Yaesu CAT reference](https://www.yaesu.com/Files/4CB893D7-1018-01AF-FA97E9E9AD48B50C/FTDX101MP_D_CAT_OM_ENG_2308-L.pdf)
+- **Elecraft K3.** Match **CONFIG:RS232**. The app uses 8 data bits, no parity, one stop bit and no flow control. To share the radio's RS-232 port with keying, set **CONFIG:PTT-KEY** to match the app's line assignments, connect that port under **Keying & phone** first, then connect CAT on the same COM port. A separate keying interface can also be used. [K3 owner's manual and programmer's reference](https://elecraft.com/pages/k3-non-s-version-manuals)
+
+The app remembers the COM settings and starts with CAT disconnected. Once connected, the PC or paired phone can change frequency and power while tuning is stopped.
 
 ## Tune
 
 | Setting | Default | Range / behavior |
 | --- | --- | --- |
-| Speed | 20 WPM | 5–60 WPM, repeated-dot equivalent |
+| Speed | 20 WPM | 5–100 WPM, repeated-dot equivalent |
 | Weight / duty | 50% | 10–90% of each period keyed |
 | PTT pre-delay | **300 ms** | 0–3000 ms, for both pulse tuning and key-down |
 | Pulse session limit | 30 seconds | 1–120 seconds |
@@ -53,10 +65,10 @@ The **amber PTT LED** shows PTT assertion; the **green CW LED** shows keying act
 
 ## Use your phone
 
-1. Keep the PC app running and connected to an output (a real COM port or Simulation).
+1. Keep the PC app running. Connect a keying output for remote tuning, or connect **Radio CAT** for remote frequency and power control.
 2. Click **Enable phone control**. If Windows Firewall prompts, allow the application on your **Private** network.
 3. Connect your phone to the same network. **Scan the QR code with the phone camera** to open the correct page and **pair automatically**. Click the QR code on the PC for a larger version. The default address prefers an active Wi-Fi/Ethernet route. If several addresses appear, select the one for your local network; the QR code updates to match.
-4. The phone now owns the tuning controls. No code entry is needed after scanning. If you type or copy the plain `http://PC-address:8073` address instead, enter the displayed manual pairing code. The PC's **Stop**, **Disconnect**, and **Take PC control** remain available.
+4. The phone now owns the controls. When CAT is connected, its **Radio CAT** card shows the radio's frequency and power, with the same step sizes as the PC. No code entry is needed after scanning. If you type or copy the plain `http://PC-address:8073` address instead, enter the displayed manual pairing code. The PC's **Stop**, **Disconnect**, and **Take PC control** remain available.
 5. Keep the page visible and the phone awake while tuning. Locking the phone, switching away, closing the page, or losing Wi-Fi ends phone control. Pair again to resume; transmission never restarts automatically.
 
 No cloud service or phone installation is involved. The QR code is generated entirely on the PC and includes the current pairing code in a URL fragment (`#pair=...`). The page removes that fragment from the address bar/history entry before pairing; the code is not sent as an HTTP URL or Referer. A scan is consumed once, so reloading or reconnecting does not silently reclaim control. The server uses IPv4 HTTP and a fresh pairing code each time phone control is enabled. Only one phone can own the controls. Disabling phone control invalidates its session and stops transmission. You can select another TCP port before enabling it.
@@ -83,7 +95,7 @@ Run from PowerShell:
 
 Or double-click `Build.cmd` to build the application without running tests. The build uses the C# compiler included with the Windows .NET Framework and the checksum-verified QRCoder library in `vendor/`; no package restore or internet access is required. Source uses C# 5 to stay compatible with that compiler. QRCoder is MIT licensed; its license accompanies the app.
 
-Tests use a simulated output and deterministic clock; they **never open a COM port**. They cover pulse timing, pre-delay, LED activity snapshots, serial-error cleanup, ownership, timeouts, one-way connection failure, replayed heartbeats, stale commands, and a real loopback HTTP server. A live browser fixture is available with:
+Tests use a simulated output and deterministic clock. They cover pulse timing, pre-delay, LED activity, serial-error cleanup, ownership, watchdog behavior, CAT exchanges with simulated radios, and a real loopback HTTP server. A live browser fixture is available with:
 
 ```powershell
 .\bin\AmplifierTuner.Tests.exe --serve 18073 test-results\phone-test.json

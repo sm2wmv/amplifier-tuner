@@ -28,6 +28,7 @@ namespace AmplifierTuner
         private readonly PortSettings settings;
         public string Name { get { return settings.PortName; } }
         public bool IsSimulation { get { return false; } }
+        internal SerialPort CatPort { get { return port; } }
 
         public SerialKeyingOutput(PortSettings configuration)
         {

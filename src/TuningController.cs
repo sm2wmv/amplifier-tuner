@@ -36,6 +36,9 @@ namespace AmplifierTuner
         public long revision;
         public string message;
         public TuningSettings settings;
+        public RadioCatState cat;
+        public bool catBusy;
+        public string catError;
     }
 
     public sealed class PhoneSession
@@ -46,7 +49,7 @@ namespace AmplifierTuner
         public int watchdogMs;
     }
 
-    public sealed class TuningController : IDisposable
+    public sealed partial class TuningController : IDisposable
     {
         public const int WatchdogMs = 1000;
         private readonly object gate = new object();
@@ -122,6 +125,7 @@ namespace AmplifierTuner
         private void DisconnectLocked()
         {
             StopLocked("Disconnected.");
+            DetachSharedCatLocked();
             if (output != null) { output.Dispose(); output = null; }
         }
 
@@ -147,6 +151,7 @@ namespace AmplifierTuner
                 if (expectedRevision != revision) throw new ControlException("Controls changed. Try again using the current state.", 409);
                 if (output == null) throw new ControlException("Connect an output on the PC first.", 409);
                 if (mode != "idle") throw new ControlException("Stop the current transmission first.", 409);
+                if (radioBusy) throw new ControlException("Wait for the radio CAT operation to finish.", 409);
                 if (requestedMode != "pulse" && requestedMode != "keydown") throw new ArgumentException("Unknown transmit mode.");
                 if (owner == "pc" && clock.NowMs >= localDeadline)
                     throw new ControlException("PC control heartbeat expired. Try again.", 409);
@@ -212,6 +217,7 @@ namespace AmplifierTuner
         {
             IKeyingOutput failed = output;
             output = null;
+            DetachSharedCatLocked();
             mode = "idle";
             key = false;
             ptt = false;
@@ -236,7 +242,8 @@ namespace AmplifierTuner
                 ExpirePhoneLocked();
                 if (phoneToken != null) throw new ControlException("Another phone has control. Release it or take control on the PC.", 409);
                 if (mode != "idle") throw new ControlException("Stop transmitting before pairing a phone.", 409);
-                if (output == null) throw new ControlException("Connect an output on the PC first.", 409);
+                if (radioBusy) throw new ControlException("Wait for the radio CAT operation to finish before pairing.", 409);
+                if (output == null && catState == null) throw new ControlException("Connect a keying output or CAT radio on the PC first.", 409);
                 phoneToken = RandomToken(32);
                 phoneChallenge = RandomToken(16);
                 phoneDeadline = clock.NowMs + WatchdogMs;
@@ -337,7 +344,8 @@ namespace AmplifierTuner
                 transitionInMs = mode == "idle" ? 0 : Math.Max(0, (startedKey ? edgeAt : keyStartAt) - clock.NowMs),
                 keyPulses = keyPulses,
                 remainingSeconds = mode == "idle" ? 0 : Math.Max(0, (txDeadline - clock.NowMs) / 1000.0),
-                revision = revision, message = message, settings = settings.Copy()
+                revision = revision, message = message, settings = settings.Copy(),
+                cat = catState, catBusy = radioBusy, catError = catError
             };
         }
 
@@ -359,7 +367,7 @@ namespace AmplifierTuner
                 if (output == null) return;
                 try
                 {
-                    if (now >= healthAt)
+                    if (!radioBusy && now >= healthAt)
                     {
                         output.CheckHealth();
                         healthAt = now + 250;
@@ -405,14 +413,17 @@ namespace AmplifierTuner
 
         public void Dispose()
         {
+            RadioCat detached;
             lock (gate)
             {
                 if (disposed) return;
                 DropPhoneLocked("Application closed.");
                 DisconnectLocked();
+                detached = DetachCatLocked(null);
                 disposed = true;
                 wake.Set();
             }
+            DisposeCat(detached);
             if (worker != null && Thread.CurrentThread != worker) worker.Join(1500);
             // The event remains valid if a driver delayed the worker's exit.
         }

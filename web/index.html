@@ -36,6 +36,48 @@
 
       <div class="dashboard">
         <div>
+          <section class="card cat-card" aria-labelledby="cat-heading">
+            <div class="section-heading"><h2 id="cat-heading">Radio CAT</h2><button id="cat-read" type="button" class="secondary" hidden>Read radio</button></div>
+            <p id="cat-model" class="subtle" hidden></p>
+            <div id="cat-controls" hidden>
+              <fieldset id="cat-fields" aria-labelledby="cat-heading">
+                <label for="cat-frequency">VFO A frequency</label>
+                <p class="cat-reading" id="cat-frequency-readback"></p>
+                <form id="cat-frequency-form" class="cat-row">
+                  <select id="cat-band" aria-label="Band preset">
+                    <option value="">Band</option><option value="1.835000">160 m</option><option value="3.550000">80 m</option>
+                    <option value="5.357000">60 m</option><option value="7.030000">40 m</option><option value="10.120000">30 m</option>
+                    <option value="14.030000">20 m</option><option value="18.080000">17 m</option><option value="21.030000">15 m</option>
+                    <option value="24.910000">12 m</option><option value="28.030000">10 m</option><option value="50.100000">6 m</option>
+                  </select>
+                  <input id="cat-frequency" aria-label="Frequency in MHz" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,6})?" required>
+                  <button type="submit" class="primary">Set MHz</button>
+                </form>
+                <p class="subtle cat-step-label" id="cat-frequency-steps">Frequency steps (kHz)</p>
+                <div class="cat-step-buttons" role="group" aria-labelledby="cat-frequency-steps">
+                  <button type="button" class="secondary" data-cat-frequency="-100000" aria-label="Decrease 100 kHz">−100</button>
+                  <button type="button" class="secondary" data-cat-frequency="-50000" aria-label="Decrease 50 kHz">−50</button>
+                  <button type="button" class="secondary" data-cat-frequency="-25000" aria-label="Decrease 25 kHz">−25</button>
+                  <button type="button" class="secondary" data-cat-frequency="25000" aria-label="Increase 25 kHz">+25</button>
+                  <button type="button" class="secondary" data-cat-frequency="50000" aria-label="Increase 50 kHz">+50</button>
+                  <button type="button" class="secondary" data-cat-frequency="100000" aria-label="Increase 100 kHz">+100</button>
+                </div>
+                <fieldset id="cat-power-fields" aria-labelledby="cat-power-label">
+                  <label for="cat-power" id="cat-power-label">RF power setting</label>
+                  <p class="cat-reading" id="cat-power-readback"></p>
+                  <input id="cat-power" type="range" min="0" max="100" step="1" aria-label="Target power in watts">
+                  <div class="cat-row cat-power-row">
+                    <select id="cat-power-step" aria-label="Power adjustment step"><option value="1">1 W</option><option value="5">5 W</option><option value="10">10 W</option></select>
+                    <button type="button" class="secondary" id="cat-power-down" aria-label="Decrease power">−</button>
+                    <button type="button" class="secondary" id="cat-power-up" aria-label="Increase power">+</button>
+                    <button type="button" class="primary" id="cat-set-power">Set power</button>
+                  </div>
+                </fieldset>
+              </fieldset>
+            </div>
+            <p id="cat-message" class="message" role="status">Connect the radio's CAT port in the Windows app.</p>
+          </section>
+
           <section class="card signal-card">
             <div class="section-heading"><div><span class="eyebrow">CW PULSE TRAIN</span><h2>Less heat. More time to tune.</h2></div><span class="badge neutral" id="rate">8.33 Hz</span></div>
             <svg id="waveform" viewBox="0 0 640 90" role="img" aria-label="Preview of the selected pulse duty cycle"><path class="grid" d="M0 18H640M0 70H640"/><path id="wave" d="M0 70V18H80V70H160V18H240V70H320V18H400V70H480V18H560V70H640"/></svg>
@@ -45,7 +87,7 @@
           <section class="card settings-card">
             <div class="section-heading"><h2>Pulse settings</h2><span id="settings-note" class="subtle">Change while stopped</span></div>
             <form id="settings-form">
-              <div class="setting"><label for="wpm">Speed <span class="subtle">WPM equivalent</span></label><div class="number-unit"><input id="wpm" type="number" min="5" max="60" step="1" value="20" required><span>WPM</span></div></div>
+              <div class="setting"><label for="wpm">Speed <span class="subtle">WPM equivalent</span></label><div class="number-unit"><input id="wpm" type="number" min="5" max="100" step="1" value="20" required><span>WPM</span></div></div>
               <div class="setting"><label for="duty">Weight <span class="subtle">Key-down duty cycle</span></label><div class="number-unit"><input id="duty" type="number" min="10" max="90" step="1" value="50" required><span>%</span></div></div>
               <div class="presets" aria-label="Duty-cycle presets"><button type="button" data-duty="25">25%</button><button type="button" data-duty="50">50%</button><button type="button" data-duty="75">75%</button></div>
               <div class="setting"><label for="delay">PTT pre-delay <span class="subtle">Wait before the first CW pulse</span></label><div class="number-unit"><input id="delay" type="number" min="0" max="3000" step="10" value="300" required><span>ms</span></div></div>
@@ -70,7 +112,7 @@
         </div>
       </div>
     </div>
-    <footer>LOCAL STATION CONTROL <span>AMPLIFIER TUNER / 1.0</span></footer>
+    <footer>LOCAL STATION CONTROL <span>AMPLIFIER TUNER / 1.1</span></footer>
   </main>
 </body>
 </html>

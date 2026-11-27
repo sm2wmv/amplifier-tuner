@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace AmplifierTuner
 {
-    public sealed class MainForm : Form
+    public sealed partial class MainForm : Form
     {
         private static readonly Color Ink = Color.FromArgb(23, 51, 52);
         private static readonly Color Muted = Color.FromArgb(97, 117, 119);
@@ -23,6 +23,7 @@ namespace AmplifierTuner
         private long lastKeyPulse;
         private double cwVisibleUntil;
         private PhoneServer phoneServer;
+        private SerialKeyingOutput serialKeying;
         private bool suppress, dirty, holding, closing;
         private string uiError;
         private DateTime errorUntil;
@@ -38,17 +39,17 @@ namespace AmplifierTuner
         private readonly ComboBox ports = Choice();
         private readonly ComboBox pttLine = Choice("RTS", "DTR");
         private readonly ComboBox cwLine = Choice("DTR", "RTS");
-        private readonly CheckBox simulation = new CheckBox { Text = "Simulation (no radio output)", AutoSize = true, Checked = true };
+        private readonly CheckBox simulation = new CheckBox { Text = "Simulate PTT and CW", AutoSize = true, Checked = true };
         private readonly CheckBox invertPtt = new CheckBox { Text = "Invert PTT", AutoSize = true };
         private readonly CheckBox invertCw = new CheckBox { Text = "Invert CW", AutoSize = true };
-        private readonly NumericUpDown wpm = Number(5, 60, 20, 1);
+        private readonly NumericUpDown wpm = Number(5, TuningSettings.MaxWpm, 20, 1);
         private readonly NumericUpDown duty = Number(10, 90, 50, 1);
         private readonly NumericUpDown preDelay = Number(0, 3000, 300, 10);
         private readonly NumericUpDown pulseLimit = Number(1, 120, 30, 1);
         private readonly NumericUpDown keyLimit = Number(1, 15, 5, 1);
         private readonly NumericUpDown phonePort = Number(1024, 65535, 8073, 1);
         private readonly Button connect = ActionButton("Connect", Teal, Color.White);
-        private readonly Button refreshPorts = ActionButton("Refresh", Color.White, Ink);
+        private readonly Button refreshPorts = PortRefreshButton();
         private readonly Button apply = ActionButton("Settings applied", Color.White, Ink);
         private readonly Button pulse = ActionButton("Start pulse tuning", Teal, Color.White);
         private readonly Button tune = ActionButton("Hold for key-down", Color.FromArgb(234, 241, 235), Ink);
@@ -72,10 +73,17 @@ namespace AmplifierTuner
             Size = new Size(1120, 880);
             MinimumSize = new Size(1000, 820);
             StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleMode = AutoScaleMode.Dpi;
             KeyPreview = true;
             Icon = SystemIcons.Application;
+            SuspendLayout();
             BuildLayout();
+            AutoScaleDimensions = new SizeF(96, 96);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ResumeLayout(true);
+            PerformAutoScale();
+            Rectangle workArea = Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, workArea.Width), Math.Min(MinimumSize.Height, workArea.Height));
+            Size = new Size(Math.Min(Width, workArea.Width), Math.Min(Height, workArea.Height));
             PopulatePreferences();
             WireEvents();
             controller.UpdateSettings(preferences.Tuning, null);
@@ -98,6 +106,11 @@ namespace AmplifierTuner
             return new Button { Text = text, Dock = DockStyle.Fill, AutoSize = false, Height = 40, FlatStyle = FlatStyle.Flat, BackColor = background, ForeColor = foreground, Font = new Font("Segoe UI", 10, FontStyle.Bold), Margin = new Padding(3), UseVisualStyleBackColor = false };
         }
 
+        private static Button PortRefreshButton()
+        {
+            return new Button { Text = "Refresh", Dock = DockStyle.Fill, Margin = new Padding(3, 5, 3, 5), UseVisualStyleBackColor = true };
+        }
+
         private static ComboBox Choice(params string[] items)
         {
             var result = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(3, 6, 3, 6) };
@@ -116,6 +129,15 @@ namespace AmplifierTuner
             var result = new TableLayoutPanel { ColumnCount = columns, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
             for (int i = 0; i < columns; i++) result.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / columns));
             return result;
+        }
+
+        private static TableLayoutPanel ControlRow(params int[] widths)
+        {
+            var row = Table(widths.Length);
+            row.RowCount = 1;
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            for (int column = 0; column < widths.Length; column++) row.ColumnStyles[column].Width = widths[column];
+            return row;
         }
 
         private static TableLayoutPanel Card()
@@ -162,9 +184,26 @@ namespace AmplifierTuner
             body.Padding = new Padding(22, 20, 22, 0);
             body.ColumnStyles[0].Width = 60; body.ColumnStyles[1].Width = 40;
             var left = Table(1); left.Margin = new Padding(0, 0, 10, 0);
-            var right = Table(1); right.Margin = new Padding(10, 0, 0, 0);
-            body.Controls.Add(left, 0, 0); body.Controls.Add(right, 1, 0);
-            root.Controls.Add(body, 0, 1);
+            var rightTabs = new TabControl { Dock = DockStyle.Fill, Margin = new Padding(10, 0, 0, 0), Padding = new Point(12, 4) };
+            var keyingTab = new TabPage("Keying & phone") { BackColor = Background };
+            var catTab = new TabPage("Radio CAT") { BackColor = Color.White };
+            var right = Table(1);
+            keyingTab.Controls.Add(right);
+            catTab.Controls.Add(BuildCatLayout());
+            rightTabs.TabPages.Add(keyingTab);
+            rightTabs.TabPages.Add(catTab);
+            body.Controls.Add(left, 0, 0);
+            body.Controls.Add(rightTabs, 1, 0);
+            var viewport = new Panel { AutoScroll = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
+            body.Dock = DockStyle.None;
+            body.MinimumSize = new Size(960, 650);
+            viewport.Controls.Add(body);
+            viewport.Resize += delegate
+            {
+                body.Size = new Size(Math.Max(viewport.ClientSize.Width, body.MinimumSize.Width),
+                    Math.Max(viewport.ClientSize.Height, body.MinimumSize.Height));
+            };
+            root.Controls.Add(viewport, 0, 1);
 
             var signal = Card();
             Row(signal, TextLabel("CW PULSE TRAIN", 9, true), 22);
@@ -205,18 +244,19 @@ namespace AmplifierTuner
             Row(left, transmit, 0);
 
             var serial = Card();
-            Row(serial, TextLabel("Radio connection", 16, true), 35);
-            Row(serial, simulation, 30);
-            var portRow = Table(2); portRow.ColumnStyles[0].Width = 65; portRow.ColumnStyles[1].Width = 35;
+            Row(serial, TextLabel("Keying connection", 16, true), 35);
+            Row(serial, simulation, 26);
+            var portRow = ControlRow(65, 35);
             portRow.Controls.Add(ports, 0, 0); portRow.Controls.Add(refreshPorts, 1, 0); Row(serial, portRow, 40);
             var pinGrid = Table(4); pinGrid.ColumnStyles[0].Width = 15; pinGrid.ColumnStyles[1].Width = 35; pinGrid.ColumnStyles[2].Width = 15; pinGrid.ColumnStyles[3].Width = 35;
             pinGrid.Controls.Add(TextLabel("PTT", 10, true), 0, 0); pinGrid.Controls.Add(pttLine, 1, 0);
-            pinGrid.Controls.Add(TextLabel("CW", 10, true), 2, 0); pinGrid.Controls.Add(cwLine, 3, 0); Row(serial, pinGrid, 38);
-            var polarities = Table(2); polarities.Controls.Add(invertPtt, 0, 0); polarities.Controls.Add(invertCw, 1, 0); Row(serial, polarities, 31);
-            Row(serial, connect, 42);
-            Row(right, serial, 250);
+            pinGrid.Controls.Add(TextLabel("CW", 10, true), 2, 0); pinGrid.Controls.Add(cwLine, 3, 0); Row(serial, pinGrid, 34);
+            var polarities = Table(2); polarities.Controls.Add(invertPtt, 0, 0); polarities.Controls.Add(invertCw, 1, 0); Row(serial, polarities, 28);
+            Row(serial, connect, 36);
+            Row(right, serial, 239);
 
             var phone = Card();
+            phone.Margin = new Padding(0);
             Row(phone, TextLabel("Tune from your phone", 16, true), 32);
             Row(phone, TextLabel("Scan to connect automatically. Same Wi-Fi.", 10, false), 22);
             var phoneButtons = Table(2); phoneButtons.ColumnStyles[0].Width = 32; phoneButtons.ColumnStyles[1].Width = 68;
@@ -267,6 +307,7 @@ namespace AmplifierTuner
             invertPtt.Checked = !preferences.Port.PttActiveHigh; invertCw.Checked = !preferences.Port.CwActiveHigh;
             simulation.Checked = preferences.Port.Simulation; phonePort.Value = preferences.PhonePort;
             SetSettingsInputs(preferences.Tuning);
+            PopulateCatPreferences();
             suppress = false;
         }
 
@@ -304,16 +345,26 @@ namespace AmplifierTuner
             copyAddress.Click += delegate { RunUi(delegate { if (addresses.SelectedItem != null) Clipboard.SetText(addresses.SelectedItem.ToString()); }); };
             addresses.SelectedIndexChanged += delegate { UpdateQr(); };
             phoneQr.Click += delegate { RunUi(ShowLargeQr); };
+            WireCatEvents();
             FormClosing += delegate { Shutdown(); };
         }
 
         private void RefreshPortList()
         {
-            string selected = ports.SelectedItem as string;
-            ports.Items.Clear();
-            ports.Items.AddRange(SerialPort.GetPortNames().OrderBy(name => name.Length).ThenBy(name => name).ToArray());
-            if (selected != null && ports.Items.Contains(selected)) ports.SelectedItem = selected;
-            else if (ports.Items.Count > 0) ports.SelectedIndex = 0;
+            FillPortChoices(ports, ports.SelectedItem as string, true);
+        }
+
+        private static void FillPortChoices(ComboBox choices, string selected, bool selectFirst)
+        {
+            string[] names = SerialPort.GetPortNames().OrderBy(name => name.Length).ThenBy(name => name).ToArray();
+            choices.Items.Clear();
+            choices.Items.AddRange(names);
+            if (!String.IsNullOrEmpty(selected))
+            {
+                if (!choices.Items.Contains(selected)) choices.Items.Add(selected);
+                choices.SelectedItem = selected;
+            }
+            else if (selectFirst && choices.Items.Count > 0) choices.SelectedIndex = 0;
         }
 
         private PortSettings ReadPortSettings()
@@ -345,12 +396,22 @@ namespace AmplifierTuner
 
         private void ToggleConnection()
         {
-            if (controller.GetState().connected) controller.Disconnect();
+            ControllerState state = controller.GetState();
+            if (state.connected)
+            {
+                controller.Disconnect();
+                serialKeying = null;
+            }
             else
             {
                 PortSettings value = ReadPortSettings(); value.Validate();
-                IKeyingOutput output = value.Simulation ? (IKeyingOutput)new SimulationOutput() : new SerialKeyingOutput(value);
-                controller.Connect(output);
+                if (!value.Simulation && state.cat != null && String.Equals(value.PortName, state.cat.port, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException(catModels.SelectedIndex == (int)CatRadio.ElecraftK3
+                        ? "To share the K3 COM port, disconnect CAT and connect keying first."
+                        : "Select a separate COM port for Yaesu keying.");
+                var serial = value.Simulation ? null : new SerialKeyingOutput(value);
+                controller.Connect(serial == null ? (IKeyingOutput)new SimulationOutput() : serial);
+                serialKeying = serial;
                 SavePreferences();
             }
         }
@@ -437,8 +498,10 @@ namespace AmplifierTuner
             if (!dirty || !local) { SetSettingsInputs(state.settings); if (!local) dirty = false; }
             foreach (var input in new[] { wpm, duty, preDelay, pulseLimit, keyLimit }) input.Enabled = idle && local;
             apply.Enabled = idle && local && dirty; apply.Text = dirty ? "Apply settings" : "Settings applied";
-            pulse.Enabled = idle && local && state.connected && !dirty;
-            tune.Enabled = holding || (idle && local && state.connected && !dirty);
+            bool catIdle = catJob == null && !state.catBusy;
+            pulse.Enabled = idle && local && state.connected && !dirty && catIdle;
+            tune.Enabled = holding || (idle && local && state.connected && !dirty && catIdle);
+            connect.Enabled = catIdle;
             connect.Text = state.connected ? "Disconnect" : "Connect";
             foreach (Control input in new Control[] { simulation, pttLine, cwLine, invertPtt, invertCw }) input.Enabled = !state.connected;
             ports.Enabled = refreshPorts.Enabled = !state.connected && !simulation.Checked;
@@ -452,6 +515,7 @@ namespace AmplifierTuner
             copyAddress.Enabled = phoneServer != null;
             takePc.Enabled = !local;
             phoneState.Text = phoneServer == null ? "Enable to show your PC's address and a pairing code." : local ? "Waiting for phone. Allow access on Private networks if Windows Firewall prompts." : "Phone connected. If its heartbeat stops, PTT releases within about 1 second.";
+            RefreshCatControls(state);
         }
 
         private void RefreshLeds()
@@ -472,6 +536,7 @@ namespace AmplifierTuner
             if (!savePreferences) return;
             preferences.Tuning = controller.GetState().settings;
             preferences.Port = ReadPortSettings();
+            preferences.Cat = ReadCatSettings();
             preferences.PhonePort = (int)phonePort.Value;
             Preferences.Save(preferences);
         }

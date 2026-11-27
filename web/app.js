@@ -6,6 +6,7 @@
   let held = false, busy = false, dirty = false, sessionGeneration = 0;
   let responseRevision = -1;
   let ledState = null, ledSnapshotAt = 0, commandError = "", errorUntil = 0;
+  let previousCat = null, catCommandError = "";
 
   async function request(path, body, timeout = 800) {
     const abort = new AbortController();
@@ -50,7 +51,7 @@
 
   function preview() {
     const wpm = Number(fields.Wpm.value), duty = Number(fields.DutyPercent.value);
-    if (!Number.isFinite(wpm) || wpm < 5 || wpm > 60 || duty < 10 || duty > 90) return;
+    if (!Number.isFinite(wpm) || wpm < Number(fields.Wpm.min) || wpm > Number(fields.Wpm.max) || duty < 10 || duty > 90) return;
     const period = 2400 / wpm, on = period * duty / 100;
     $("rate").textContent = (1000 / period).toFixed(2) + " Hz";
     $("on-time").textContent = on.toFixed(1).replace(/\.0$/, "") + " ms";
@@ -61,15 +62,15 @@
     $("wave").setAttribute("d", path);
   }
 
-  function render(next, syncInputs = false) {
+  function render(next, syncInputs = false, catAction = "") {
     if (next.revision < responseRevision) return;
     if (next !== state) { ledState = next; ledSnapshotAt = performance.now(); }
     responseRevision = next.revision;
     state = next;
     const transmitting = state.mode !== "idle";
-    $("status").textContent = state.preDelay ? "PTT pre-delay" : state.mode === "pulse" ? "Pulse tuning" : state.mode === "keydown" ? "Key down" : state.connected ? "Ready" : "Disconnected";
+    $("status").textContent = state.preDelay ? "PTT pre-delay" : state.mode === "pulse" ? "Pulse tuning" : state.mode === "keydown" ? "Key down" : state.connected ? "Ready" : state.cat ? "CAT ready" : "Disconnected";
     $("status-dot").classList.toggle("active", transmitting);
-    $("output").textContent = "· " + state.output;
+    $("output").textContent = "· " + (state.cat && !state.connected ? "Keying disconnected" : state.output);
     $("simulation").hidden = !state.simulation;
     $("countdown").textContent = transmitting ? state.remainingSeconds.toFixed(1) : "—";
     for (const [id, on] of [["ptt-led", state.ptt], ["cw-led", state.key]]) {
@@ -82,7 +83,7 @@
       for (const [key, input] of Object.entries(fields)) input.value = state.settings[key];
       preview();
     }
-    const controlsDisabled = transmitting || busy;
+    const controlsDisabled = transmitting || busy || state.catBusy;
     Object.values(fields).forEach(input => input.disabled = controlsDisabled);
     document.querySelectorAll("[data-duty]").forEach(button => button.disabled = controlsDisabled);
     $("apply").disabled = controlsDisabled || !dirty;
@@ -92,6 +93,47 @@
     // Keep the held button enabled until pointerup / keyup is received.
     $("tune").disabled = !held && (controlsDisabled || dirty || !state.connected);
     $("stop").disabled = false;
+    renderCat(catAction, controlsDisabled);
+  }
+
+  function renderCat(action, disabled) {
+    const cat = state.cat;
+    $("cat-controls").hidden = $("cat-read").hidden = $("cat-model").hidden = !cat;
+    $("cat-fields").disabled = $("cat-read").disabled = disabled;
+    const error = catCommandError || state.catError;
+    $("cat-message").textContent = error || (state.mode !== "idle" ? "Stop tuning to change radio settings." :
+      state.catBusy ? "Communicating with the radio…" : cat ? cat.notice || "" : "Connect the radio's CAT port in the Windows app.");
+    $("cat-message").classList.toggle("error", Boolean(error));
+    if (cat) {
+      const frequency = (cat.frequencyHz / 1000000).toFixed(6);
+      $("cat-model").textContent = cat.model;
+      $("cat-frequency-readback").textContent = frequency + " MHz";
+      if (!previousCat || previousCat.frequencyHz !== cat.frequencyHz || action.endsWith("Frequency") || action === "Read") {
+        $("cat-band").value = "";
+        $("cat-frequency").value = frequency;
+        $("cat-frequency").setCustomValidity("");
+      }
+      $("cat-power-fields").disabled = cat.powerWatts == null;
+      $("cat-power-readback").textContent = cat.powerWatts == null ? "— W" : cat.powerWatts + " W";
+      if (!previousCat || previousCat.powerWatts !== cat.powerWatts || previousCat.maxPower !== cat.maxPower ||
+          action.endsWith("Power") || action === "Read") {
+        $("cat-power").min = cat.minPower;
+        $("cat-power").max = cat.maxPower;
+        $("cat-power").value = Math.round(cat.powerWatts ?? cat.minPower);
+        updatePowerButton();
+      }
+    }
+    previousCat = cat;
+  }
+
+  function updatePowerButton() {
+    $("cat-set-power").textContent = "Set " + $("cat-power").value + " W";
+  }
+
+  function catCommand(action, value) {
+    if (!state || !state.cat || busy || state.catBusy || state.mode !== "idle") return;
+    catCommandError = "";
+    command("/api/cat", { action, value, revision: state.revision }, { catAction: action });
   }
 
   function animateLeds() {
@@ -136,20 +178,23 @@
     if (!options.stop) busy = true;
     if (state) render(state);
     try {
-      const result = await request(path, { token: oldToken, ...body });
+      const result = await request(path, { token: oldToken, ...body }, options.catAction ? 10000 : 800);
       if (generation !== sessionGeneration) return;
       if (options.settings) dirty = false;
-      render(result, Boolean(options.settings));
+      if (options.catAction && result.revision < responseRevision && state) render(state, false, options.catAction);
+      else render(result, Boolean(options.settings), options.catAction);
     } catch (error) {
       if (generation !== sessionGeneration) return;
-      if (error.status === 409 || error.status === 400) {
+      if (options.catAction && (error.status === 409 || error.status === 400 || error.status === 503)) {
+        catCommandError = error.message;
+      } else if (error.status === 409 || error.status === 400) {
         commandError = error.message;
         errorUntil = performance.now() + 6000;
       } else {
         loseConnection("Control connection lost. PTT will be released by the PC watchdog. Pair again to resume.");
       }
     } finally {
-      if (generation === sessionGeneration) { busy = false; if (state) render(state); }
+      if (generation === sessionGeneration) { if (!options.stop) busy = false; if (state) render(state); }
     }
   }
 
@@ -164,6 +209,7 @@
       if (generation !== sessionGeneration || document.hidden) { releaseBeacon(result.token); return; }
       token = result.token; challenge = result.challenge;
       responseRevision = -1; dirty = false; busy = false;
+      previousCat = null; catCommandError = "";
       $("pair-panel").hidden = true;
       $("controls").hidden = false;
       render(result.state, true);
@@ -180,6 +226,30 @@
     event.preventDefault();
     pair($("code").value);
   });
+
+  $("cat-band").addEventListener("change", event => {
+    if (event.target.value) $("cat-frequency").value = event.target.value;
+    $("cat-frequency").setCustomValidity("");
+  });
+  $("cat-frequency").addEventListener("input", event => event.target.setCustomValidity(""));
+  $("cat-frequency-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const input = $("cat-frequency");
+    const hz = Math.round(Number(input.value.replace(",", ".")) * 1000000);
+    if (hz < 1800000 || hz > 54000000) {
+      input.setCustomValidity("Enter a frequency from 1.8 to 54 MHz.");
+      input.reportValidity();
+      return;
+    }
+    catCommand("SetFrequency", hz);
+  });
+  document.querySelectorAll("[data-cat-frequency]").forEach(button => button.addEventListener("click", () =>
+    catCommand("StepFrequency", Number(button.dataset.catFrequency))));
+  $("cat-read").addEventListener("click", () => catCommand("Read"));
+  $("cat-power").addEventListener("input", updatePowerButton);
+  $("cat-set-power").addEventListener("click", () => catCommand("SetPower", Number($("cat-power").value)));
+  $("cat-power-down").addEventListener("click", () => catCommand("StepPower", -Number($("cat-power-step").value)));
+  $("cat-power-up").addEventListener("click", () => catCommand("StepPower", Number($("cat-power-step").value)));
 
   for (const input of Object.values(fields)) input.addEventListener("input", () => { dirty = true; preview(); if (state) render(state); });
   document.querySelectorAll("[data-duty]").forEach(button => button.addEventListener("click", () => {

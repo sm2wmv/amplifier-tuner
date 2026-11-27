@@ -20,6 +20,9 @@ namespace AmplifierTuner
                     var preferences = new JavaScriptSerializer().Deserialize<AppPreferences>(File.ReadAllText(FilePath));
                     preferences.Tuning.Validate();
                     preferences.Port.Validate();
+                    if (preferences.Cat == null) preferences.Cat = new CatSettings();
+                    try { preferences.Cat.Validate(false); }
+                    catch (ArgumentException) { preferences.Cat = new CatSettings(); }
                     if (preferences.PhonePort < 1024 || preferences.PhonePort > 65535) throw new ArgumentException();
                     return preferences;
                 }

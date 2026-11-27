@@ -128,9 +128,14 @@ namespace AmplifierTuner
                 catch { throw new ControlException("Invalid JSON.", 400); }
                 if (body == null) throw new ControlException("JSON object required.", 400);
                 object result;
-                // Serialize lifecycle changes with requests. No request accepted
-                // before Disable can subsequently restart transmission after it.
-                lock (lifecycle)
+                if (request.Path == "/api/cat")
+                {
+                    // Serial I/O needs its own request slot so heartbeats, Stop,
+                    // and Disable stay responsive while the radio replies.
+                    if (stopped) throw new ControlException("Phone control is disabled.", 503);
+                    result = DispatchCat(body);
+                }
+                else lock (lifecycle)
                 {
                     if (stopped) throw new ControlException("Phone control is disabled.", 503);
                     result = Dispatch(request.Path, body, json);
@@ -170,11 +175,7 @@ namespace AmplifierTuner
                     if (!body.TryGetValue("held", out held) || !(held is bool)) throw new ArgumentException("Held state is required.");
                     return controller.PhoneHeartbeat(token, StringField(body, "challenge"), (bool)held);
                 case "/api/start":
-                    object revision;
-                    long parsedRevision;
-                    if (!body.TryGetValue("revision", out revision) || !long.TryParse(Convert.ToString(revision, CultureInfo.InvariantCulture), out parsedRevision))
-                        throw new ArgumentException("A current state revision is required.");
-                    controller.Start(StringField(body, "mode"), token, parsedRevision);
+                    controller.Start(StringField(body, "mode"), token, IntegerField(body, "revision"));
                     return controller.GetState();
                 case "/api/stop":
                     controller.StopFromPhone(token);
@@ -196,6 +197,27 @@ namespace AmplifierTuner
                     return controller.GetState();
                 default: throw new ControlException("Not found.", 404);
             }
+        }
+
+        private ControllerState DispatchCat(Dictionary<string, object> body)
+        {
+            string token = StringField(body, "token");
+            string name = StringField(body, "action");
+            CatCommand command;
+            if (!Enum.TryParse(name, out command) || Enum.GetName(typeof(CatCommand), command) != name)
+                throw new ArgumentException("Unknown radio CAT action.");
+            long value = command == CatCommand.Read ? 0 : IntegerField(body, "value");
+            return controller.ChangeCat(command, value, token, IntegerField(body, "revision"));
+        }
+
+        private static long IntegerField(Dictionary<string, object> body, string name)
+        {
+            object value;
+            long number;
+            if (!body.TryGetValue(name, out value) ||
+                !Int64.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
+                throw new ArgumentException("An integer is required for " + name + ".");
+            return number;
         }
 
         private static string StringField(Dictionary<string, object> body, string name)

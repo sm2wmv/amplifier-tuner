@@ -4,6 +4,7 @@ namespace AmplifierTuner
 {
     public sealed class TuningSettings
     {
+        public const int MaxWpm = 100;
         public double Wpm { get; set; }
         public double DutyPercent { get; set; }
         public int PreDelayMs { get; set; }
@@ -28,8 +29,8 @@ namespace AmplifierTuner
 
         public void Validate()
         {
-            if (double.IsNaN(Wpm) || double.IsInfinity(Wpm) || Wpm < 5 || Wpm > 60)
-                throw new ArgumentException("Speed must be between 5 and 60 WPM.");
+            if (double.IsNaN(Wpm) || double.IsInfinity(Wpm) || Wpm < 5 || Wpm > MaxWpm)
+                throw new ArgumentException("Speed must be between 5 and " + MaxWpm + " WPM.");
             if (double.IsNaN(DutyPercent) || double.IsInfinity(DutyPercent) || DutyPercent < 10 || DutyPercent > 90)
                 throw new ArgumentException("Duty cycle must be between 10 and 90 percent.");
             if (PreDelayMs < 0 || PreDelayMs > 3000)
@@ -77,12 +78,14 @@ namespace AmplifierTuner
     {
         public TuningSettings Tuning { get; set; }
         public PortSettings Port { get; set; }
+        public CatSettings Cat { get; set; }
         public int PhonePort { get; set; }
 
         public AppPreferences()
         {
             Tuning = new TuningSettings();
             Port = new PortSettings();
+            Cat = new CatSettings();
             PhonePort = 8073;
         }
     }

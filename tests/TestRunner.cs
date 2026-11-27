@@ -52,7 +52,7 @@ namespace AmplifierTuner.Tests
         public void Dispose() { Controller.Dispose(); }
     }
 
-    internal static class TestRunner
+    internal static partial class TestRunner
     {
         private static int passed, failed;
         private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -101,7 +101,7 @@ namespace AmplifierTuner.Tests
                 });
                 Test("Reject invalid speeds, weights, delays, limits, and pin conflicts", delegate
                 {
-                    foreach (double value in new[] { double.NaN, double.PositiveInfinity, 0, 61 }) Invalid(delegate { new TuningSettings { Wpm = value }.Validate(); });
+                    foreach (double value in new[] { double.NaN, double.PositiveInfinity, 0, 101 }) Invalid(delegate { new TuningSettings { Wpm = value }.Validate(); });
                     foreach (double value in new[] { double.NaN, double.NegativeInfinity, 0, 100 }) Invalid(delegate { new TuningSettings { DutyPercent = value }.Validate(); });
                     Invalid(delegate { new TuningSettings { PreDelayMs = -1 }.Validate(); });
                     Invalid(delegate { new TuningSettings { PreDelayMs = 3001 }.Validate(); });
@@ -320,6 +320,7 @@ namespace AmplifierTuner.Tests
                     }
                 });
                 Test("HTTP pairing, commands, authentication, origins, and disable", HttpIntegration);
+                TestRadioCat();
             }
             Console.WriteLine("\n" + passed + " passed; " + failed + " failed.");
             return failed == 0 ? 0 : 1;
@@ -364,10 +365,12 @@ namespace AmplifierTuner.Tests
                 var state = (Dictionary<string, object>)pair["state"];
                 Post(port, "/api/start", new { token = "wrong", mode = "pulse", revision = state["revision"] }, 401, null);
                 Post(port, "/api/settings", new { token = token, settings = new { Wpm = 30 } }, 400, null);
-                var settings = new TuningSettings { PreDelayMs = 500, DutyPercent = 25 };
+                Post(port, "/api/settings", new { token = token, settings = new TuningSettings { Wpm = 101 } }, 400, null);
+                var settings = new TuningSettings { PreDelayMs = 500, DutyPercent = 25, Wpm = 100 };
                 state = Post(port, "/api/settings", new { token = token, settings = settings }, 200, null);
                 Post(port, "/api/start", new { token = token, mode = "pulse", revision = state["revision"] }, 200, null);
                 f.At(499); Check(f.Output.Ptt && !f.Output.Key, "HTTP settings ignored."); f.At(500); Check(f.Output.Key, "HTTP start failed.");
+                f.At(506); Check(!f.Output.Key, "100 WPM at 25% must key for 6 ms.");
                 Post(port, "/api/heartbeat", new { token = token, challenge = challenge, held = false }, 200, null);
                 Post(port, "/api/stop", new { token = token }, 200, null); Check(!f.Output.Ptt, "HTTP Stop failed.");
                 server.Dispose(); Check(f.Controller.GetState().owner == "pc", "Disable retained phone control.");
